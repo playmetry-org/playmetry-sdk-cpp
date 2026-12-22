@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux, GCC
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CC: gcc
+      CXX: g++
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: playmetry-sdk-cpp
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: playmetry-org/playmetry-sdk-scenarios
+          path: playmetry-sdk-scenarios
+          persist-credentials: false
+      - name: Install libcurl for the example
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libcurl4-openssl-dev
+      - name: Build, tests and scenarios
+        run: playmetry-sdk-scenarios/check.sh cpp
+      - name: The same under the address and undefined behaviour sanitizers
+        working-directory: playmetry-sdk-cpp
+        run: |
+          cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=Debug "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=undefined"
+          cmake --build build-asan --parallel
+          ctest --test-dir build-asan --output-on-failure
+
+  windows:
+    name: Windows, MSVC
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: playmetry-sdk-cpp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: playmetry-sdk-cpp
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: playmetry-org/playmetry-sdk-scenarios
+          path: playmetry-sdk-scenarios
+          persist-credentials: false
+      - name: Configure
+        run: cmake -S . -B build -A x64 "-DPLAYMETRY_SCENARIOS_DIR=../playmetry-sdk-scenarios/scenarios"
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Tests and scenarios
+        run: |
+          ctest --test-dir build -C Release --output-on-failure
+          ctest --test-dir build -C Release -R "^PlaymetryScenarios$" --no-tests=error
+
+  macos:
+    name: macOS, Clang
+    runs-on: macos-15
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: playmetry-sdk-cpp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: playmetry-sdk-cpp
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: playmetry-org/playmetry-sdk-scenarios
+          path: playmetry-sdk-scenarios
+          persist-credentials: false
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Tests and scenarios
+        run: |
+          ctest --test-dir build --output-on-failure
+          ctest --test-dir build -R '^PlaymetryScenarios$' --no-tests=error
